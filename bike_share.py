@@ -18,8 +18,12 @@ All of the files in this folder are:
 Copyright (c) 2022 the University of Toronto CSC108/CSCA08 Teaching Team.
 """
 
+import argparse
 import math
+from pathlib import Path
 from typing import List, TextIO
+
+STATIONS_FILE = Path(__file__).with_name('stations.csv')
 
 # For simplicity, we'll use "Station" in our type contracts to indicate that
 # we mean a list containing station data.
@@ -145,16 +149,12 @@ def convert_data(data: List[list]) -> None:
     [['ab2'], [-123], ['BIKES', 3.2], [3, 4, -5]]
     """
 
-    for sub_list in data:
-        for i in range(len(sub_list)):
-            if is_number(sub_list[i]) is True:
-                if (len(sub_list[i].split('.')) == 2):
-                    if float(sub_list[i].split('.')[1]) > 0:
-                        sub_list[i] = float(sub_list[i])
-                    else:
-                        sub_list[i] = int(float(sub_list[i]))
-                else:
-                    sub_list[i] = int(sub_list[i])
+    for row in data:
+        for i, value in enumerate(row):
+            if is_number(value):
+                number = float(value)
+                row[i] = int(number) if number.is_integer() else number
+
 
 # Data Query Functions
 
@@ -186,15 +186,16 @@ def get_station_info(station_id: int, stations: List["Station"]) -> list:
     ['Danforth Ave / Lamb Ave', 4, 10, True]
     >>> get_station_info(7571, SAMPLE_STATIONS)
     ['Highfield Rd / Gerrard St E - SMART', 14, 5, False]
+    >>> get_station_info(15, SAMPLE_STATIONS)
+    []
     """
 
-    new_list = []
-    for x in stations:
-        if station_id in x:
-            a = stations.index(x)
-            new_list += stations[a][NAME] , stations[a][BIKES_AVAILABLE] ,\
-               stations[a][DOCKS_AVAILABLE] , (not(is_app_only(stations[a])))
-    return new_list
+    for station in stations:
+        if station[ID] == station_id:
+            return [station[NAME], station[BIKES_AVAILABLE],
+                    station[DOCKS_AVAILABLE], not is_app_only(station)]
+    return []
+
 
 def get_column_sum(index: int, stations: List["Station"]) -> int:
     """Return the sum of the values at the given index from each inner list
@@ -209,10 +210,8 @@ def get_column_sum(index: int, stations: List["Station"]) -> int:
     34
     """
 
-    sum_counter = 0
-    for char in stations:
-            sum_counter += char[index]
-    return sum_counter
+    return sum(station[index] for station in stations)
+
 
 def get_stations_with_kiosks(stations: List["Station"]) -> List[int]:
     """Return a list containing the station IDs for the stations in stations
@@ -224,15 +223,8 @@ def get_stations_with_kiosks(stations: List["Station"]) -> List[int]:
     [7000]
     """
 
-    kiosk_list = []
-    counter = 0
-    for char in stations:
-        if is_app_only(stations[counter]) is False:
-            kiosk_list.append(char[ID])
-            counter += 1
-        else:
-            counter += 1
-    return kiosk_list
+    return [station[ID] for station in stations if not is_app_only(station)]
+
 
 def get_nearest_station(my_latitude: float, my_longitude: float,
                         stations: List['Station']) -> int:
@@ -248,18 +240,21 @@ def get_nearest_station(my_latitude: float, my_longitude: float,
     7571
     >>> get_nearest_station(43.674312, -79.299221, SAMPLE_STATIONS)
     7486
+    >>> tied = [[1, 'A', 43.0, -79.0, 9, 1, 8], [2, 'B', 43.0, -79.0, 9, 1, 8]]
+    >>> get_nearest_station(43.5, -79.5, tied)
+    2
     """
 
-    distance_list = []
+    nearest_id = None
+    least_distance = math.inf
     for station in stations:
-        distance_list.append(get_lat_lon_distance(my_latitude, my_longitude,\
-                                                 station[LATITUDE], \
-                                                 station[LONGITUDE]))
-    least_distance = distance_list[0]
-    for num in distance_list:
-        if num <= least_distance:
-            least_distance = num
-    return stations[distance_list.index(least_distance)][ID]
+        distance = get_lat_lon_distance(my_latitude, my_longitude,
+                                        station[LATITUDE], station[LONGITUDE])
+        if distance <= least_distance:
+            least_distance = distance
+            nearest_id = station[ID]
+    return nearest_id
+
 
 # Data Modification Functions
 
@@ -374,23 +369,32 @@ def upgrade_stations(threshold: int, num_bikes: int,
     return new_bikes
 
 
+def main() -> None:
+    """Print a summary of the network and the station nearest to a location."""
+
+    parser = argparse.ArgumentParser(description='Explore Toronto bike share.')
+    parser.add_argument('latitude', type=float, nargs='?', default=43.7868)
+    parser.add_argument('longitude', type=float, nargs='?', default=-79.1896)
+    location = parser.parse_args()
+
+    with open(STATIONS_FILE, encoding='utf-8') as csv_file:
+        stations = csv_to_list(csv_file)
+    convert_data(stations)
+
+    station_id = get_nearest_station(location.latitude, location.longitude,
+                                     stations)
+    name, bikes, docks, has_kiosk = get_station_info(station_id, stations)
+
+    print(f'{len(stations)} stations,',
+          f'{len(get_stations_with_kiosks(stations))} with a kiosk')
+    print(f'{get_column_sum(BIKES_AVAILABLE, stations)} bikes and',
+          f'{get_column_sum(DOCKS_AVAILABLE, stations)} docks available')
+    print()
+    print(f'Nearest to {location.latitude}, {location.longitude}:')
+    print(f'{name} (station {station_id})')
+    print(f'{bikes} bikes, {docks} docks,',
+          'kiosk' if has_kiosk else 'app only')
+
+
 if __name__ == '__main__':
-    # leave this pass statement in place to ensure this if-body is not empty
-    pass
-
-    # Uncomment the following two statements to have your doctest examples run
-    import doctest
-    doctest.testmod()
-
-    # To test your code with all of the stations data, uncomment the statements
-    # that read data from the provided CSV file.
-    stations_file = open('stations.csv')
-    bike_stations = csv_to_list(stations_file)
-    stations_file.close()
-    convert_data(bike_stations)
-    print(bike_stations)
-
-    # And then uncomment and use statements like the following:
-    print('Testing get_nearest_station from Instructional Centre on UTSC\
-    Campus: ',
-          get_nearest_station(43.7868, -79.1896, bike_stations) == 7645)
+    main()
